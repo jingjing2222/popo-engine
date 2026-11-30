@@ -1,0 +1,64 @@
+name: Build Popo engine
+on:
+  push:
+    branches: [popo/ghes-v0.1.13]
+permissions:
+  contents: read
+env:
+  APP_VERSION: 0.1.13-popo.1
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, platform: darwin-arm64}
+          - {runner: ubuntu-24.04, platform: linux-x64}
+          - {runner: ubuntu-24.04-arm, platform: linux-arm64}
+          - {runner: windows-2025, platform: win32-x64}
+          - {runner: windows-11-arm, platform: win32-arm64}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/scripts...
+      - if: matrix.platform == 'linux-x64'
+        run: vp test run packages/source-control-github/src/server/GitHubPullRequestApi.test.ts
+      - run: node apps/server/scripts/cli.ts build-exe --verbose
+      - name: Package and verify engine with upstream runtime resources
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          T3CODE_HOME: ${{ runner.temp }}/popo-test
+        run: |
+          set -euo pipefail
+          export NODE_USE_SYSTEM_CA=1
+          mkdir -p "$RUNNER_TEMP/launcher/bin"
+          cp scripts/npm-launcher/t3.mjs "$RUNNER_TEMP/launcher/bin/"
+          echo '{"version":"0.1.13"}' > "$RUNNER_TEMP/launcher/package.json"
+          node "$RUNNER_TEMP/launcher/bin/t3.mjs" --version
+          exe=t3
+          [[ "$PLATFORM" != win32-* ]] || exe=t3.exe
+          binary="apps/server/dist-exe/$exe"
+          if [[ "$PLATFORM" == linux-* ]]; then
+            command -v patchelf || { sudo apt-get update && sudo apt-get install -y patchelf; }
+            patchelf --set-rpath '$ORIGIN/lib' "$binary"
+          elif [[ "$PLATFORM" == darwin-* ]]; then
+            codesign --force --sign - "$binary"
+          fi
+          cp "$binary" "$T3CODE_HOME/runtime/versions/0.1.13/$exe"
+          node "$RUNNER_TEMP/launcher/bin/t3.mjs" --version | grep -F "$APP_VERSION"
+          gzip -c "$binary" > "popo-engine-$PLATFORM.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: popo-engine-${{ matrix.platform }}
+          path: popo-engine-*.gz
