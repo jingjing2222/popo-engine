@@ -22,13 +22,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
+      - name: Check out the release sources
+        run: |
+          git init .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git checkout --detach FETCH_HEAD
       - uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=t3... --filter=@t3tools/scripts...
@@ -55,8 +55,8 @@ jobs:
           elif [[ "$PLATFORM" == darwin-* ]]; then
             codesign --force --sign - "$binary"
           fi
-          cp "$binary" "$T3CODE_HOME/runtime/versions/0.1.13/$exe"
-          node "$RUNNER_TEMP/launcher/bin/t3.mjs" --version | grep -F "$APP_VERSION"
+          cp "$binary" "$T3CODE_HOME/runtime/versions/0.1.13/popo-$exe"
+          "$T3CODE_HOME/runtime/versions/0.1.13/popo-$exe" --version | grep -F "$APP_VERSION"
           gzip -c "$binary" > "popo-engine-$PLATFORM.gz"
       - uses: actions/upload-artifact@v7
         with:
